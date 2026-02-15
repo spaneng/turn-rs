@@ -1,6 +1,3 @@
-#[cfg(feature = "api")]
-use std::sync::Arc;
-
 use crate::{
     codec::{
         crypto::{Password, generate_password, static_auth_secret},
@@ -10,6 +7,9 @@ use crate::{
     service::{ServiceHandler, session::Identifier},
     statistics::Statistics,
 };
+#[cfg(feature = "api")]
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 #[cfg(feature = "api")]
 use crate::api::{HooksEvent, IdString, RpcHooksService};
@@ -46,6 +46,19 @@ impl Handler {
 
 impl ServiceHandler for Handler {
     async fn get_password(&self, username: &str, algorithm: PasswordAlgorithm) -> Option<Password> {
+        // mandate an expiry and check that it's still valid.
+        let expiry = username
+            .split(":")
+            .collect::<Vec<&str>>()
+            .first()?
+            .parse::<u64>()
+            .ok()?;
+
+        if SystemTime::UNIX_EPOCH + Duration::from_secs(expiry) < SystemTime::now() {
+            // reject any "password" that's expired...
+            return None;
+        }
+
         // Match the static authentication information first.
         if let Some(password) = self.config.auth.static_credentials.get(username) {
             return Some(generate_password(
